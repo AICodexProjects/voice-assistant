@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Голосовой помощник — учебное расписание</title>
+<style>
+  :root{
+    --bg:#f5f5f7; --card:#fff; --ink:#1d1d1f; --muted:#6e6e73;
+    --line:#e5e5ea; --accent:#0a8a7c; --accent-soft:#e1f3ef;
+    --blue:#0071e3; --blue-soft:#e7f0fc; --red:#d70015; --red-soft:#fdecee;
+    --amber:#b86200; --amber-soft:#fff1dc;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  main{max-width:1120px;margin:0 auto;padding:28px 20px 48px}
+  h1{font-size:28px;line-height:1.15;margin:0 0 18px;letter-spacing:-.02em}
+  h2{font-size:18px;margin:0 0 12px}
+  .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:18px}
+  button{
+    border:0;border-radius:999px;padding:12px 18px;font:inherit;font-weight:650;cursor:pointer;
+    background:var(--ink);color:#fff;transition:.2s transform,.2s opacity;
+  }
+  button:hover{opacity:.88}
+  button:active{transform:scale(.98)}
+  button:disabled{opacity:.35;cursor:not-allowed}
+  button.ghost{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.1)}
+  button.warn{background:var(--amber)}
+  .pill{
+    display:inline-flex;align-items:center;gap:8px;padding:10px 14px;border-radius:999px;
+    background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.08);font-size:14px;font-weight:600;color:var(--muted)
+  }
+  .pill::before{content:"";width:9px;height:9px;border-radius:50%;background:#b9b9bf}
+  .pill.on::before{background:var(--accent)}
+  .pill.err::before{background:var(--red)}
+  .pill.busy::before{background:var(--amber)}
+  .grid{display:grid;grid-template-columns:1.35fr .8fr;gap:20px;align-items:start}
+  @media (max-width:860px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--card);border-radius:24px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 12px 30px rgba(0,0,0,.06);padding:20px}
+  .chat{display:flex;flex-direction:column;gap:14px;min-height:360px;max-height:58vh;overflow:auto;padding-right:4px}
+  .msg{display:flex;flex-direction:column;gap:5px;max-width:86%}
+  .msg .who{font-size:12px;font-weight:650;color:var(--muted);padding:0 12px}
+  .msg .bub{padding:13px 16px;border-radius:20px;line-height:1.45;font-size:16px;background:var(--bg);white-space:pre-wrap}
+  .msg.me{align-self:flex-end;align-items:flex-end}
+  .msg.me .bub{background:var(--blue);color:#fff;border-bottom-right-radius:6px}
+  .msg.assistant .bub{background:var(--accent-soft);color:#064e46;border-bottom-left-radius:6px}
+  .msg.system{align-self:center;max-width:100%;align-items:center}
+  .msg.system .bub{background:#fff3d6;color:#6b4a00;font-size:13px;padding:9px 14px;border-radius:999px}
+  .sched{display:flex;flex-direction:column;gap:10px}
+  .srow{display:flex;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:14px;background:var(--bg);font-size:14px}
+  .srow b{font-size:15px}
+  .free{color:var(--accent);font-weight:700}
+  .busy{color:var(--red);font-weight:700}
+  .nodata{color:var(--muted);font-weight:700}
+  .hint{font-size:13px;line-height:1.45;color:var(--muted);margin:14px 0 0}
+  .state-line{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  
+  .input-row{display:flex;gap:10px;margin-top:16px}
+  .input-row input{flex:1;padding:12px 16px;border-radius:999px;border:1px solid var(--line);font:inherit;outline:none}
+  .input-row input:focus{border-color:var(--blue)}
+  
+  .voice-select {
+    padding: 10px 14px; border-radius: 999px; border: 1px solid var(--line);
+    font: inherit; font-size: 14px; outline: none; background: #fff; color: var(--ink);
+    cursor: pointer; max-width: 250px;
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Голосовой помощник: проверка учебного расписания</h1>
+
+  <div class="bar">
+    <button id="startBtn">Начать разговор</button>
+    <button id="endBtn" class="ghost" disabled>Завершить</button>
+    <button id="bargeBtn" class="warn" disabled>Перебить</button>
+    <select id="voiceSelect" class="voice-select" title="Выберите голос">
+      <option value="">Загрузка голосов...</option>
+    </select>
+    <span id="conn" class="pill">Соединение: нет</span>
+    <span id="state" class="pill">Состояние: ожидание</span>
+  </div>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Диалог</h2>
+      <div id="chat" class="chat"></div>
+      
+      <div class="input-row">
+        <input type="text" id="textInput" placeholder="Нет микрофона? Напишите: 'Можно завтра после шести?'" disabled>
+        <button id="sendBtn" disabled>Отправить</button>
+      </div>
+
+      <div class="state-line">
+        <span class="pill" id="arch">Архитектура: STT → AI-агент → TTS</span>
+      </div>
+    </section>
+
+    <aside class="card">
+      <h2>Учебное расписание</h2>
+      <div class="sched">
+        <div class="srow"><b>Завтра</b><span class="free">18:30 — свободно</span></div>
+        <div class="srow"><b>Завтра</b><span class="busy">19:00 — занято</span></div>
+        <div class="srow"><b>Послезавтра</b><span class="nodata">данных нет</span></div>
+      </div>
+      <p class="hint">
+        Пример: «Можно завтра после шести?»<br>
+        Перебивание: во время ответа нажми «Перебить» и скажи: «Нет, лучше послезавтра».
+      </p>
+    </aside>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const chat = $('chat');
+const textInput = $('textInput');
+const sendBtn = $('sendBtn');
+const voiceSelect = $('voiceSelect');
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+let recognition = null;
+let active = false;
+let sessionToken = 0;
+let state = 'idle';
+let availableVoices = [];
+let activeUtterances = [];
+let resumeInterval = null; // Защита от обрыва речи в Edge
+
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function populateVoices() {
+  if (!('speechSynthesis' in window)) return;
+  availableVoices = speechSynthesis.getVoices();
+  // Отдаем приоритет русским голосам
+  const ruVoices = availableVoices.filter(v => v.lang.includes('ru'));
+  const voicesToUse = ruVoices.length > 0 ? ruVoices : availableVoices;
+
+  voiceSelect.innerHTML = '';
+  voicesToUse.forEach((voice, index) => {
+    const option = document.createElement('option');
+    option.value = voice.name;
+    option.textContent = `${voice.name.replace('Microsoft', 'MS').replace('Google', 'G')} (${voice.lang})`;
+    if (voice.name.includes('Google') || index === 0) {
+      if (!voiceSelect.value) option.selected = true;
+    }
+    voiceSelect.appendChild(option);
+  });
+}
+
+if ('speechSynthesis' in window) {
+  populateVoices();
+  if (speechSynthesis.onvoiceschanged !== undefined) {
+    speechSynthesis.onvoiceschanged = populateVoices;
+  }
+}
+
+function setConnection(on) {
+  const el = $('conn');
+  el.textContent = 'Соединение: ' + (on ? 'установлено' : 'нет');
+  el.classList.toggle('on', on);
+}
+
+function setState(next, label) {
+  state = next;
+  const labels = {
+    idle: 'ожидание', listening: 'слушает', processing: 'проверяет расписание',
+    speaking: 'говорит', ended: 'завершено', error: 'ошибка'
+  };
+  const el = $('state');
+  el.textContent = 'Состояние: ' + (label || labels[next] || next);
+  el.classList.toggle('on', next === 'listening' || next === 'speaking');
+  el.classList.toggle('busy', next === 'processing');
+  el.classList.toggle('err', next === 'error');
+  $('bargeBtn').disabled = !(active && next === 'speaking');
+}
+
+function addMsg(role, text) {
+  const wrap = document.createElement('div');
+  wrap.className = 'msg ' + role;
+  const who = document.createElement('div');
+  who.className = 'who';
+  who.textContent = role === 'me' ? 'Вы' : role === 'assistant' ? 'Помощник' : 'Система';
+  const bub = document.createElement('div');
+  bub.className = 'bub';
+  bub.textContent = text || '';
+  wrap.append(who, bub);
+  chat.append(wrap);
+  chat.scrollTop = chat.scrollHeight;
+  return bub;
+}
+
+function stopSpeaking() {
+  if ('speechSynthesis' in window) {
+    speechSynthesis.cancel();
+    activeUtterances = [];
+    if (resumeInterval) clearInterval(resumeInterval);
+  }
+}
+
+// Озвучка с защитой от обрыва в Edge/Chrome
+function speakSentence(text, token) {
+  return new Promise((resolve) => {
+    if (!text || !('speechSynthesis' in window) || token !== sessionToken || !active) {
+      resolve();
+      return;
+    }
+
+    setTimeout(() => {
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'ru-RU';
+      const voice = availableVoices.find(v => v.name === voiceSelect.value);
+      if (voice) u.voice = voice;
+      u.rate = 1.0;
+      u.pitch = 1;
+
+      activeUtterances.push(u);
+      
+      let isResolved = false;
+      const finish = () => {
+        if (isResolved) return;
+        isResolved = true;
+        activeUtterances = activeUtterances.filter(item => item !== u);
+        if (resumeInterval) clearInterval(resumeInterval);
+        resolve();
+      };
+
+      u.onend = finish;
+      u.onerror = finish;
+
+      // Костыль: Edge иногда "зависает" и не вызывает onend. Ставим таймаут.
+      const timeoutMs = (text.length * 100) + 3000;
+      setTimeout(finish, timeoutMs);
+
+      // Костыль №2: Edge любит ставить речь на паузу. Принудительно ее возобновляем.
+      if (resumeInterval) clearInterval(resumeInterval);
+      resumeInterval = setInterval(() => {
+        if (speechSynthesis.paused) {
+          speechSynthesis.resume();
+        }
+      }, 200);
+
+      speechSynthesis.speak(u);
+    }, 100);
+  });
+}
+
+async function streamAnswer(text, token) {
+  if (token !== sessionToken || !active) return;
+
+  setState('speaking');
+  const bub = addMsg('assistant', '');
+  
+  const sentences = text.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [text];
+  
+  // Запускаем озвучку предложений
+  const speakPromise = (async () => {
+    for (const sentence of sentences) {
+      if (token !== sessionToken || !active) break;
+      await speakSentence(sentence.trim(), token);
+    }
+  })();
+
+  // Параллельно красиво выводим текст на экран
+  const words = text.split(/\s+/).filter(Boolean);
+  for (let i = 0; i < words.length; i++) {
+    if (token !== sessionToken || !active) break;
+    bub.textContent += (i ? ' ' : '') + words[i];
+    chat.scrollTop = chat.scrollHeight;
+    await delay(60); 
+  }
+
+  await speakPromise;
+}
+
+function parseRequest(raw) {
+  const t = raw.toLowerCase().replace(/ё/g, 'е');
+  let dateKey = null;
+  if (t.includes('послезавтра')) dateKey = 'dayAfterTomorrow';
+  else if (t.includes('завтра')) dateKey = 'tomorrow';
+
+  let exact = null;
+  const exactMatch = t.match(/(\d{1,2})[:.](\d{2})/);
+  if (exactMatch) exact = exactMatch[1].padStart(2, '0') + ':' + exactMatch[2];
+
+  let afterHour = null;
+  const afterNum = t.match(/после\s+(\d{1,2})/);
+  if (afterNum) {
+    afterHour = parseInt(afterNum[1], 10);
+  } else {
+    const words = { 'двух': 2, 'трех': 3, 'четырех': 4, 'пяти': 5, 'шести': 6, 'семи': 7, 'восьми': 8, 'девяти': 9, 'десяти': 10, 'одиннадцати': 11, 'двенадцати': 12 };
+    for (const [word, hour] of Object.entries(words)) {
+      if (t.includes('после ' + word)) { afterHour = hour; break; }
+    }
+  }
+  if (afterHour !== null && afterHour < 12) afterHour += 12;
+  return { dateKey, exact, afterHour };
+}
+
+function checkSchedule(info) {
+  if (!info.dateKey) return 'Я не понял, на какую дату проверить. Скажите: «завтра после шести» или «послезавтра».';
+  if (info.dateKey === 'dayAfterTomorrow') return 'На послезавтра данных в расписании нет. Я не могу подтвердить свободное время.';
+  if (info.exact) {
+    if (info.exact === '18:30') return 'Завтра в 18:30 свободно. Вам подходит это время?';
+    if (info.exact === '19:00') return 'Завтра в 19:00 занято. Свободно 18:30. Вам подходит 18:30?';
+    return 'Завтра на ' + info.exact + ' данных в расписании нет. Я не могу подтвердить свободное время.';
+  }
+  if (info.afterHour !== null) {
+    if (info.afterHour <= 18) return 'Завтра свободно 18:30. В 19:00 время занято. Вам подходит 18:30?';
+    return 'Завтра после ' + info.afterHour + ':00 данных в расписании нет. Я не могу подтвердить свободное время.';
+  }
+  return 'Завтра свободно 18:30, в 19:00 занято. Уточните время, например: «после шести».';
+}
+
+async function handleUserText(text) {
+  if (!active || !text.trim()) return;
+
+  const token = sessionToken;
+  addMsg('me', text);
+  textInput.value = '';
+  textInput.disabled = true;
+  sendBtn.disabled = true;
+
+  setState('processing');
+  stopRecognition();
+
+  await streamAnswer('Сейчас проверю учебное расписание.', token);
+  if (token !== sessionToken || !active) return;
+
+  await delay(300);
+  let answer = checkSchedule(parseRequest(text));
+
+  await streamAnswer(answer, token);
+  if (token !== sessionToken || !active) return;
+
+  setState('listening');
+  textInput.disabled = false;
+  sendBtn.disabled = false;
+  startRecognition();
+}
+
+function initRecognition() {
+  if (!SR) return null;
+  const r = new SR();
+  r.lang = 'ru-RU';
+  r.interimResults = false;
+  r.continuous = false;
+
+  r.onresult = (event) => {
+    if (!active || state === 'processing') return;
+    const text = Array.from(event.results).map((res) => res[0].transcript).join(' ').trim();
+    if (!text) return;
+    if (state === 'speaking') stopSpeaking();
+    handleUserText(text);
+  };
+
+  r.onerror = (event) => {
+    if (event.error === 'no-speech' || event.error === 'aborted') return;
+    addMsg('system', 'Микрофон недоступен (' + event.error + '). Используйте текстовое поле.');
+    textInput.disabled = false;
+    sendBtn.disabled = false;
+    setState('listening', 'ожидание');
+  };
+  return r;
+}
+
+function startRecognition() {
+  if (!active) return;
+  if (!recognition) return;
+  try { recognition.start(); setState('listening'); } catch (e) {}
+}
+
+function stopRecognition() {
+  if (!recognition) return;
+  try { recognition.stop(); } catch (e) {}
+}
+
+function startSession() {
+  sessionToken++;
+  active = true;
+  stopSpeaking();
+  stopRecognition();
+  chat.innerHTML = '';
+  setConnection(true);
+  setState('listening');
+  textInput.disabled = false;
+  sendBtn.disabled = false;
+  $('startBtn').disabled = true;
+  $('endBtn').disabled = false;
+  addMsg('system', 'Сессия начата. Слушаю.');
+  startRecognition();
+}
+
+function endSession(reason) {
+  active = false;
+  sessionToken++;
+  stopRecognition();
+  stopSpeaking();
+  setConnection(false);
+  setState('ended');
+  $('startBtn').disabled = false;
+  $('endBtn').disabled = true;
+  textInput.disabled = true;
+  sendBtn.disabled = true;
+  addMsg('system', reason || 'Разговор завершён.');
+}
+
+if (!SR) {
+  addMsg('system', 'Ваш браузер не поддерживает распознавание речи. Используйте текстовое поле.');
+} else {
+  recognition = initRecognition();
+}
+
+$('startBtn').onclick = startSession;
+$('endBtn').onclick = () => endSession('Завершено пользователем.');
+$('bargeBtn').onclick = () => {
+  if (!active) return;
+  stopSpeaking();
+  setState('listening');
+  addMsg('system', 'Ответ остановлен. Слушаю новую просьбу.');
+  startRecognition();
+};
+
+sendBtn.onclick = () => handleUserText(textInput.value);
+textInput.onkeydown = (e) => {
+  if (e.key === 'Enter') handleUserText(textInput.value);
+};
+</script>
+</body>
+</html>
